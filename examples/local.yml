@@ -1,0 +1,32 @@
+# Local development: no root, no Nginx, no SSL. Developed by Nabil Rahman.
+# Terminal 1: python scripts/run_local.py        (starts two mock backends + the gateway)
+# Then:       curl http://127.0.0.1:8000/api/hello
+project:
+  environment: development
+  state_directory: .nexbackend/state
+
+gateway:
+  host: 127.0.0.1
+  port: 8000
+  workers: 1
+
+api:
+  paths: ["/api/*"]
+websocket:
+  enabled: true
+  paths: ["/ws/*"]
+
+servers:
+  strategy: round_robin
+  health_check: {interval: 2, timeout: 1, unhealthy_threshold: 2, healthy_threshold: 1}
+  instances:
+    - {name: backend-1, host: 127.0.0.1, port: 5000}
+    - {name: backend-2, host: 127.0.0.1, port: 5001}
+
+nginx: {enabled: false}
+ssl: {enabled: false}
+systemd: {enabled: false}
+logging: {directory: .nexbackend/logs}
+backup: {directory: .nexbackend/backups}
+security:
+  rate_limit: {enabled: false}

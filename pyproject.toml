@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexbackend"
+version = "0.2.0"
+description = "Python-powered automatic backend gateway and server manager: reverse proxy, WebSocket proxy, load balancing, Nginx and Let's Encrypt automation. Developed by Nabil Rahman."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Nabil Rahman" }]
+keywords = ["reverse-proxy", "api-gateway", "load-balancer", "nginx", "letsencrypt", "websocket", "fastapi"]
+classifiers = [
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: POSIX :: Linux",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Internet :: Proxy Servers",
+]
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "httpx>=0.27",
+  "PyYAML>=6.0",
+  "pydantic>=2.6",
+  "websockets>=13.0",
+]
+
+[project.optional-dependencies]
+redis = ["redis>=5.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+nexbackend = "nexbackend.main:main"
+
+[tool.setuptools.packages.find]
+include = ["nexbackend*"]
+
+[tool.setuptools.package-data]
+nexbackend = ["data/*.example"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

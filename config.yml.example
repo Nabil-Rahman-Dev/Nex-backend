@@ -1,0 +1,186 @@
+# NexBackend configuration
+# Developed by Nabil Rahman - Project: NexBackend
+#
+# Workflow:  nexbackend check   ->  sudo nexbackend setup
+# Every field is validated; unknown keys are rejected so typos are caught early.
+# Secrets (API keys, JWT secret, Redis URL) are NEVER written here. This file only
+# names the environment variables that hold them.
+
+# ---------------------------------------------------------------- project
+project:
+  name: NexBackend            # free-form label shown in reports
+  developer: Nabil Rahman     # free-form label shown in reports
+  environment: production     # development | staging | production
+  state_directory: state      # runtime state: management token, setup report, SQLite db
+                              # (relative paths are resolved against this file's directory)
+                              # Production tip: use /var/lib/nexbackend (the service user must own it)
+
+# ---------------------------------------------------------------- gateway
+# The Python gateway (FastAPI/Uvicorn) that proxies HTTP and WebSocket traffic to your
+# backend instances. Behind Nginx it should only listen on loopback.
+gateway:
+  host: 127.0.0.1             # IP or hostname to bind; keep 127.0.0.1 when Nginx fronts it
+  port: 8000                  # 1-65535
+  workers: 2                  # uvicorn worker processes (health state and in-memory rate limits are per worker)
+  timeout: 60                 # default upstream timeout in seconds
+  max_connections: 200        # upstream connection pool size per worker
+  max_concurrent_requests: 1000   # per worker; further requests get 503 (protects against overload)
+  # enforce_host: true        # default: automatic (true when Nginx is managed): only route requests whose
+                              # Host header matches the service's domain
+
+# ---------------------------------------------------------------- domains
+# Domains NexBackend manages in Nginx. Only add domains you own or are authorized to manage.
+# Each enabled domain must be mapped to the api and/or websocket service below.
+domains:
+  - name: api.example.com     # replace with your real domain (placeholders are rejected by `setup`)
+    enabled: true             # false: ignore this domain entirely
+    ssl: true                 # request a Let's Encrypt certificate (needs ssl.enabled)
+
+  - name: ws.example.com
+    enabled: true
+    ssl: true
+
+# ---------------------------------------------------------------- api
+api:
+  enabled: true
+  domain: api.example.com     # one domain, or a list: [api.example.com, api2.example.com]
+  paths:                      # prefix match with a trailing * ("/api/*"), otherwise exact match
+    - /api/*
+  timeout: 60                 # seconds
+  max_body_size: 100mb        # request body limit: e.g. 512k, 10mb, 1g
+  # strip_prefix: /api        # OPTIONAL rewrite: /api/users -> /users. By default paths are forwarded unchanged.
+
+# ---------------------------------------------------------------- websocket
+websocket:
+  enabled: true
+  domain: ws.example.com      # may equal api.domain if paths differ
+  paths:
+    - /ws/*
+  timeout: 3600               # idle timeout in seconds
+  # max_message_bytes: 1048576  # largest single message accepted from the backend
+  # strip_prefix: /ws
+
+# ---------------------------------------------------------------- backend servers
+servers:
+  strategy: round_robin       # must equal load_balancer.algorithm while the load balancer is enabled
+
+  health_check:
+    enabled: true
+    path: /health             # GET on each backend; HTTP status < 400 means healthy
+    interval: 10              # seconds between checks
+    timeout: 5                # seconds; must not exceed interval
+    unhealthy_threshold: 3    # consecutive failures before removal from rotation
+    healthy_threshold: 2      # consecutive successes before re-entering rotation
+
+  instances:                  # your existing backend processes (NexBackend does not start them)
+    - name: backend-1
+      host: 127.0.0.1
+      port: 5000
+      weight: 1               # 1-100, used by weighted_round_robin (and nginx.mode: direct)
+      enabled: true
+
+    - name: backend-2
+      host: 127.0.0.1
+      port: 5001
+      weight: 1
+      enabled: true
+
+# ---------------------------------------------------------------- load balancer
+# Distributes traffic across the instances above. It does not add application capacity.
+load_balancer:
+  enabled: true               # false: all traffic goes to the first enabled instance
+  algorithm: round_robin      # round_robin | weighted_round_robin | least_connections | ip_hash
+  automatic_failover: true    # true: never route to unhealthy instances and retry failed connections
+
+# ---------------------------------------------------------------- nginx
+nginx:
+  enabled: true               # manage Nginx (needed for domains and SSL)
+  auto_install: true          # apt-install nginx if missing (asks for confirmation unless --yes)
+  auto_configure: true        # write NexBackend-managed files into conf_dir
+  auto_reload: true           # reload Nginx after `nginx -t` succeeds
+  preserve_existing_configs: true   # never take over a file NexBackend did not create
+  mode: gateway               # gateway: Nginx -> Python gateway -> backends (health-aware balancing)
+                              # direct:  Nginx -> backends (Nginx-native balancing, passive failure detection only)
+  # conf_dir: /etc/nginx/conf.d
+  # acme_webroot: /var/www/nexbackend-acme
+  # ipv6: true                # set false if the host has IPv6 disabled
+
+# ---------------------------------------------------------------- ssl
+ssl:
+  enabled: true
+  provider: letsencrypt
+  tool: certbot
+  email: admin@example.com    # Let's Encrypt registration/expiry email. Never an email password.
+  auto_install: true          # apt-install certbot if missing
+  auto_issue: true            # request certificates when DNS and port 80 prerequisites are met
+  auto_renew: true            # make sure certbot.timer is active
+  agree_tos: true             # YOU accept the Let's Encrypt Subscriber Agreement by setting this to true
+  redirect_https: true        # redirect HTTP to HTTPS once a certificate exists
+  # staging: false            # true: use the Let's Encrypt staging CA while testing (untrusted certs)
+  # hsts: false               # true: send Strict-Transport-Security (only when HTTPS is final)
+  # public_ip: 203.0.113.10   # this server's public IP; enables a DNS-points-here check
+  # Validation uses HTTP-01 (port 80). Wildcards or hosts without public port 80 need DNS-01,
+  # which NexBackend does not automate; use certbot manually for those.
+
+# ---------------------------------------------------------------- domain ownership verification
+# `setup` refuses to configure Nginx or request certificates for a domain until you prove you
+# control it by publishing a DNS TXT record. Run `nexbackend domains verify` to get the exact
+# record for every domain; the token is derived from a secret key that only exists on this server.
+verification:
+  enabled: true
+  record_prefix: _nexbackend-challenge   # record name: <prefix>.<domain>
+  # resolvers: [1.1.1.1, 9.9.9.9]        # default: the system resolvers from /etc/resolv.conf
+  timeout: 3                             # seconds per DNS query
+
+# ---------------------------------------------------------------- security
+security:
+  rate_limit:
+    enabled: true
+    requests: 100             # allowed requests ...
+    window_seconds: 60        # ... per client IP in this window
+    # redis_url_env: NEXBACKEND_REDIS_URL   # optional: share limits across workers/hosts (pip install nexbackend[redis])
+
+  trusted_proxies:            # only these peers may supply X-Forwarded-For; everything else is overwritten
+    - 127.0.0.1
+
+  max_ws_connections_per_ip: 50        # simultaneous WebSocket connections allowed per client IP
+  auth_max_failures: 10                # failed api_key/jwt attempts per client IP ...
+  auth_failure_window_seconds: 300     # ... within this window lock that IP out (HTTP 429)
+
+  api_key:                    # optional API-key authentication at the gateway
+    enabled: false
+    header: X-API-Key
+    keys_env: NEXBACKEND_API_KEYS      # env var with comma-separated keys
+
+  jwt:                        # optional HMAC-signed JWT validation at the gateway
+    enabled: false
+    secret_env: NEXBACKEND_JWT_SECRET  # env var holding the HMAC secret
+    algorithm: HS256          # HS256 | HS384 | HS512
+    # issuer: https://auth.example.com
+    # audience: my-api
+    leeway_seconds: 10
+
+  # auth_exempt_paths:         # paths that skip api_key/jwt authentication
+  #   - /api/public/*
+
+# ---------------------------------------------------------------- logging
+logging:
+  enabled: true
+  level: INFO                 # DEBUG | INFO | WARNING | ERROR | CRITICAL
+  access_log: true            # <directory>/access.log (query strings are never logged)
+  error_log: true             # <directory>/error.log
+  directory: logs             # production tip: /var/log/nexbackend
+
+# ---------------------------------------------------------------- backup
+backup:
+  enabled: true
+  directory: backups
+  before_changes: true        # keep a restore point before every Nginx change
+  keep_last: 10               # older backups are pruned
+
+# ---------------------------------------------------------------- systemd
+systemd:
+  enabled: true               # install the gateway as a systemd service during setup
+  service_name: nexbackend
+  user: nexbackend            # created as a system user if missing
+  group: nexbackend
