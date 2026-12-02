@@ -4,6 +4,9 @@ All notable changes to NexBackend are documented here. Developed by Nabil Rahman
 
 ## [Unreleased]
 
+### Security
+- **Auth-exempt prefix bypass via encoded slashes**: `is_safe_path` did not decode `%2f`, so a request such as `/api/public/..%2fadmin` was judged on the decoded path by the auth-exempt check (matching `/api/public/*`, authentication skipped) while the backend received the raw path. Dot-segments are now detected after repeated percent-decoding (also covering `%252e%252e`), and such requests get `400`. Encoded slashes inside a single path parameter remain allowed.
+
 ### Fixed
 - **Chunked uploads lost their body**: request body presence was computed after hop-by-hop headers (including `Transfer-Encoding`) were stripped, so `Transfer-Encoding: chunked` requests reached the backend empty. It is now computed from the original request headers.
 - A backend closing a pooled keep-alive connection no longer causes an immediate 502 for `GET`/`HEAD`/`OPTIONS` requests without a body; the request is replayed once. Other methods are never replayed.

@@ -148,6 +148,19 @@ def test_path_traversal_is_rejected(cluster):
         assert reply.startswith(b"HTTP/1.1 400"), path
 
 
+def test_encoded_slash_traversal_cannot_use_an_auth_exempt_prefix(cluster):
+    """The auth-exempt check sees the decoded path, the backend gets the raw one: they must not disagree."""
+    os.environ["NEXBACKEND_TEST_EXEMPT"] = "k1"
+    try:
+        c = cluster(1, security={"api_key": {"enabled": True, "keys_env": "NEXBACKEND_TEST_EXEMPT"}, "auth_exempt_paths": ["/api/public/*"]})
+        for path in (b"/api/public/..%2fecho", b"/api/public/..%2Fecho", b"/api/public/%2e%2e%2fecho"):
+            reply = raw_http(c.port, b"GET " + path + b" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            assert reply.startswith(b"HTTP/1.1 400"), (path, reply[:60])
+        assert c.client.get("/api/public/info").status_code == 200  # the legitimate exempt path still works
+    finally:
+        del os.environ["NEXBACKEND_TEST_EXEMPT"]
+
+
 def test_host_enforcement(cluster):
     c = cluster(1, gateway={"enforce_host": True}, api={"domain": "api.example.com"})
     assert c.client.get("/api/echo", headers={"Host": "api.example.com"}).status_code == 200

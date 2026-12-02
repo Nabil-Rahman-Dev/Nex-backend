@@ -133,6 +133,17 @@ def test_pick_request_id():
         ("/api\\x", False),
         ("/api/%5cadmin", False),
         ("/api/x%00", False),
+        # encoded slashes must not hide dot-segments from the check (backends decode %2f to "/")
+        ("/api/..%2fadmin", False),
+        ("/api/..%2Fadmin", False),
+        ("/api/%2e%2e%2fadmin", False),
+        ("/api/public/..%2f..%2fadmin", False),
+        ("/api/%252e%252e/admin", False),
+        ("/api/%252e%252e%252fadmin", False),
+        ("/api/x%255cadmin", False),
+        # an encoded slash on its own is legitimate (e.g. an id containing "/")
+        ("/api/files/a%2fb", True),
+        ("/api/search/100%25", True),
         ("/api/\x01", False),
     ],
 )
